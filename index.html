@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dernek Mesaj Kutusu</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--bg:#f2f6f6;--card:#fff;--ink:#16272c;--mute:#5d7177;--line:#d5e0e2;--teal:#0f6e7a;--red:#b3261e;--amber:#9a6100}
+@media(prefers-color-scheme:dark){:root{--bg:#10191c;--card:#18262a;--ink:#e6f0f1;--mute:#93a9ae;--line:#2a3d42;--teal:#4fb3bf;--red:#ff8a80;--amber:#e8b04a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 18px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+h1{font-size:18px;margin:0 auto 0 0}
+input,select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+button{background:var(--teal);color:#fff;border:0;border-radius:6px;padding:7px 14px;cursor:pointer}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+main{max-width:860px;margin:0 auto;padding:16px}
+.msg{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:10px}
+.msg.acil{border-left-color:var(--red)}.msg.open{border-left-color:var(--teal)}
+.top{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}.who{font-weight:600}.time{color:var(--mute);font-size:13px;margin-left:auto}
+.tag{font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mute)}.tag.acil{color:var(--red);border-color:var(--red)}
+.sum{color:var(--mute);margin:2px 0 6px}.txt{white-space:pre-wrap;word-break:break-word}
+.act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.act textarea{flex:1 1 220px;min-height:34px;resize:vertical}
+#login{max-width:320px;margin:15vh auto;display:grid;gap:10px;padding:16px}
+#empty{color:var(--mute);text-align:center;padding:40px}
+</style>
+</head>
+<body>
+<form id="login" hidden>
+  <h1>Mesaj kutusuna giriş</h1>
+  <input id="em" type="email" placeholder="E-posta" required autocomplete="username">
+  <input id="pw" type="password" placeholder="Şifre" required autocomplete="current-password">
+  <button>Giriş yap</button><div id="err" style="color:var(--red)"></div>
+</form>
+<div id="app" hidden>
+<header>
+  <h1>Instagram mesajları</h1>
+  <input id="q" type="search" placeholder="Ara">
+  <select id="fc"><option value="">Tüm kategoriler</option><option value="yardim_talebi">Yardım talebi</option><option value="bagis">Bağış</option><option value="gonulluluk">Gönüllülük</option><option value="soru">Soru</option><option value="isbirligi">İşbirliği</option><option value="spam">Spam</option></select>
+  <select id="fs"><option value="">Tüm durumlar</option><option value="open">Yeni</option><option value="pending">İlgileniliyor</option><option value="closed">Tamamlandı</option></select>
+  <label><input id="fu" type="checkbox"> Sadece acil</label>
+  <button id="out" type="button">Çıkış yap</button>
+</header>
+<main><div id="list"></div></main>
+</div>
+<script>
+const SUPABASE_URL='https://ebizrbosbelzrjjfejtx.supabase.co', SUPABASE_ANON='sb_publishable_Q6gPYG_9PfJtNDOUwxhkZw_qv9C9hTT';
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_ANON);
+const $=s=>document.querySelector(s);
+const L={yardim_talebi:'Yardım talebi',bagis:'Bağış',gonulluluk:'Gönüllülük',soru:'Soru',isbirligi:'İşbirliği',spam:'Spam'};
+const ST={open:'Yeni',pending:'İlgileniliyor',closed:'Tamamlandı'};
+let rows=[];
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function load(){
+  const {data,error}=await db.from('messages').select('*,conversations(id,status,internal_note,contacts(full_name,instagram_username))').eq('direction','inbound').order('received_at',{ascending:false}).limit(1000);
+  if(error){$('#list').innerHTML='<div id="empty">Mesajlar yüklenemedi: '+esc(error.message)+'</div>';return}
+  rows=data.map(m=>({...m,cid:m.conversations?.id,cstatus:m.conversations?.status,note:m.conversations?.internal_note,name:m.conversations?.contacts?.full_name,username:m.conversations?.contacts?.instagram_username}));render();
+}
+function render(){
+  const q=$('#q').value.toLowerCase(),c=$('#fc').value,s=$('#fs').value,u=$('#fu').checked;
+  const f=rows.filter(r=>(!c||r.ai_category===c)&&(!s||r.cstatus===s)&&(!u||r.priority==='urgent')&&
+    (!q||[r.body,r.name,r.username,r.ai_summary].join(' ').toLowerCase().includes(q)));
+  $('#list').innerHTML=f.length?f.map(r=>`<article class="msg ${r.priority==='urgent'?'acil':''} ${r.cstatus}" data-id="${r.cid}">
+    <div class="top"><span class="who">${esc(r.name||r.username||r.sender_name)}</span>${r.username?`<span class="tag">@${esc(r.username)}</span>`:''}
+    <span class="tag ${r.priority==='urgent'?'acil':''}">${r.priority==='urgent'?'Acil':esc(L[r.ai_category]||r.ai_category)}</span>
+    ${r.priority==='urgent'?`<span class="tag">${esc(L[r.ai_category]||r.ai_category)}</span>`:''}
+    <span class="time">${new Date(r.received_at).toLocaleString('tr-TR')}</span></div>
+    <div class="sum">${esc(r.ai_summary)}</div><div class="txt">${esc(r.body)}</div>
+    <div class="act"><select data-k="status">${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${r.cstatus===k?'selected':''}>${v}</option>`).join('')}</select>
+    <textarea data-k="note" placeholder="Not ekle">${esc(r.note)}</textarea><button data-save>Notu kaydet</button></div></article>`).join('')
+    :'<div id="empty">Bu filtreye uyan mesaj yok.</div>';
+}
+$('#list').addEventListener('change',async e=>{
+  if(e.target.dataset.k!=='status')return;
+  const id=e.target.closest('.msg').dataset.id;
+  await db.from('conversations').update({status:e.target.value}).eq('id',id);
+});
+$('#list').addEventListener('click',async e=>{
+  if(!e.target.dataset.save)return;
+  const el=e.target.closest('.msg');
+  await db.from('conversations').update({internal_note:el.querySelector('textarea').value}).eq('id',el.dataset.id);
+  e.target.textContent='Kaydedildi';setTimeout(()=>e.target.textContent='Notu kaydet',1200);
+});
+['q','fc','fs','fu'].forEach(i=>$('#'+i).addEventListener('input',render));
+$('#login').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const {error}=await db.auth.signInWithPassword({email:$('#em').value,password:$('#pw').value});
+  if(error)$('#err').textContent='E-posta veya şifre hatalı.';else start();
+});
+$('#out').onclick=async()=>{await db.auth.signOut();location.reload()};
+async function start(){
+  const {data:{session}}=await db.auth.getSession();
+  $('#login').hidden=!!session;$('#app').hidden=!session;
+  if(!session)return;
+  await load();
+  db.channel('ig').on('postgres_changes',{event:'*',schema:'public',table:'messages'},load).subscribe();
+}
+start();
+</script>
+</body>
+</html>
